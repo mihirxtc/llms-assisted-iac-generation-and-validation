@@ -16,24 +16,33 @@ function highlightTerraform(code) {
       parts.push(<span key="c" className="tf-comment">{rest}</span>);
     } else {
       // Keyword: resource, variable, output, locals, provider, module, data, terraform
+      const K_OPEN = '@@K_'; const K_CLOSE = '_K@@';
+      const A_OPEN = '@@A_'; const A_CLOSE = '_A@@';
+      const S_OPEN = '@@S_'; const S_CLOSE = '_S@@';
+      const N_OPEN = '@@N_'; const N_CLOSE = '_N@@';
+
+      // 1. Strings
+      rest = rest.replace(/"([^"]*)"/g, `${S_OPEN}"$1"${S_CLOSE}`);
+      
+      // 2. Keyword
       rest = rest.replace(
         /\b(resource|variable|output|locals|provider|module|data|terraform|required_version|required_providers|backend)\b/g,
-        m => `‹kw›${m}‹/kw›`
+        m => `${K_OPEN}${m}${K_CLOSE}`
       );
-      // Attribute (word before =)
-      rest = rest.replace(/(\b[a-z_]+\b)(\s*=)/g, '‹attr›$1‹/attr›$2');
-      // Strings
-      rest = rest.replace(/"([^"]*)"/g, '‹str›"$1"‹/str›');
-      // Numbers
-      rest = rest.replace(/\b(\d+)\b/g, '‹num›$1‹/num›');
+      
+      // 3. Attribute
+      rest = rest.replace(/(\b[a-z_]+\b)(\s*=)/g, `${A_OPEN}$1${A_CLOSE}$2`);
+      
+      // 4. Numbers
+      rest = rest.replace(/\b(\d+)\b/g, `${N_OPEN}$1${N_CLOSE}`);
 
       // Now render token by token
-      const tokens = rest.split(/(‹kw›.*?‹\/kw›|‹attr›.*?‹\/attr›|‹str›.*?‹\/str›|‹num›.*?‹\/num›)/g);
+      const tokens = rest.split(/(@@[KASN]_.*?_[KASN]@@)/g);
       tokens.forEach((tok, j) => {
-        if (tok.startsWith('‹kw›'))  parts.push(<span key={j} className="tf-keyword">{tok.slice(6, -6)}</span>);
-        else if (tok.startsWith('‹attr›')) parts.push(<span key={j} className="tf-attr">{tok.slice(7, -7)}</span>);
-        else if (tok.startsWith('‹str›')) parts.push(<span key={j} className="tf-string">{tok.slice(6, -6)}</span>);
-        else if (tok.startsWith('‹num›')) parts.push(<span key={j} className="tf-number">{tok.slice(6, -6)}</span>);
+        if (tok.startsWith(K_OPEN)) parts.push(<span key={j} className="tf-keyword">{tok.substring(K_OPEN.length, tok.length - K_CLOSE.length)}</span>);
+        else if (tok.startsWith(A_OPEN)) parts.push(<span key={j} className="tf-attr">{tok.substring(A_OPEN.length, tok.length - A_CLOSE.length)}</span>);
+        else if (tok.startsWith(S_OPEN)) parts.push(<span key={j} className="tf-string">{tok.substring(S_OPEN.length, tok.length - S_CLOSE.length)}</span>);
+        else if (tok.startsWith(N_OPEN)) parts.push(<span key={j} className="tf-number">{tok.substring(N_OPEN.length, tok.length - N_CLOSE.length)}</span>);
         else parts.push(<span key={j}>{tok}</span>);
       });
     }

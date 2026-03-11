@@ -40,7 +40,7 @@ function searchRegistry(query) {
     const match = Object.entries(registryData).find(([key]) => q.includes(key));
 
     if (!match) {
-        return "No specific top-tier modules found. Use standard 'resource' blocks with snake_case attributes.";
+        return "No specific top-tier modules found. Use standard 'resource' blocks with snake_case attributes. Use correct keywords: module, source, resource, name, cidr_block.";
     }
 
     const m = match[1];
@@ -56,7 +56,11 @@ async function validateInternal(hcl) {
     if (result.valid) {
         return "SUCCESS: Code is syntactically valid.";
     } else {
-        return `FAILURE: Syntax errors found:\n${result.errors.join('\n')}\n\nHint: Ensure attribute names are NOT quoted. Check for cidr = ... instead of "cidr" = ...`;
+        let msg = `FAILURE: Syntax errors found:\n${result.errors.join('\n')}`;
+        if (msg.includes("hashicorp/aws")) msg += "\nHINT: 'hashicorp/aws' is for providers, not module sources. Use a registry path instead.";
+        if (msg.includes("labels")) msg += "\nHINT: Modules must have exactly one name label: module \"my_name\" { ... }";
+        msg += "\nEnsure attribute names are NOT quoted.";
+        return msg;
     }
 }
 

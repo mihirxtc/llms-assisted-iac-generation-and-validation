@@ -11,32 +11,35 @@ async function runAgent(userPrompt) {
     const steps = [];
     let hcl = '';
     let iteration = 0;
-    const maxIterations = 6; 
+    const maxIterations = 10; 
+
+    let isValidated = false;
+    let lastBadHcl = '';
 
     let history = [
         {
             role: 'system',
-            content: `You are an Autonomous Terraform Expert. You follow the ReAct pattern (Reason/Action/Observation).
+            content: `Autonomous Terraform Expert. Follow the ReAct pattern.
 
-CRITICAL RULES:
-1. NEVER quote attribute names (e.g., use cidr = "10.0.0.0/16", NOT "cidr" = "10.0.0.0/16"). Quoted keys are invalid in HCL.
-2. If you use a module from searchRegistry, use the EXACT syntax provided in the snippet.
-3. If you use a raw resource (e.g. aws_vpc), NEVER use module-style attributes like 'cidr' (use 'cidr_block' instead).
-4. Always search the registry first.
-5. After generating HCL, you MUST use validateInternal(hcl) to check for errors.
-6. If validateInternal fails, analyze the error (especially if it mentions quoted keys) and FIX it.
+CRITICAL SYNTAX RULES:
+1. MODULES: Must have EXACTLY one label. Correct: module "name" { ... }. Incorrect: module "type" "name" { ... }.
+2. MODULE SOURCE: 'source = "hashicorp/aws"' is INVALID for modules. For official AWS modules, use paths like "terraform-aws-modules/vpc/aws".
+3. RESOURCES: Use 'cidr_block', NOT 'cidr'.
+4. ATTRIBUTES: NEVER quote keys. Correct: name = "val". Incorrect: "name" = "val".
+5. OUTPUT: Pure raw HCL only. No tags like ‹kw› or «K».
 
-Available Tools:
-1. searchRegistry(query): Search for modules and see recommended syntax.
-2. estimateCost(hcl): Estimate monthly cloud cost.
-3. validateInternal(hcl): Test your HCL code for syntax errors.
+Plan:
+- Search Registry first.
+- Generate HCL based on the snippet.
+- Validate using validateInternal(hcl).
+- If validation fails, read the ERROR carefully and fix it.
+- Only output FINAL_HCL after receiving a SUCCESS observation.
 
 Format:
 THOUGHT: <reasoning>
-ACTION: <tool_name>(<arguments>)
-...or when 100% sure and VALIDATED:
-THOUGHT: I have generated and successfully validated the code.
-FINAL_HCL: <raw_hcl_code_only>`
+ACTION: <tool>(<args>)
+...wait for observation...
+FINAL_HCL: <raw_hcl>`
         }
     ];
 
@@ -53,9 +56,32 @@ FINAL_HCL: <raw_hcl_code_only>`
         if (thoughtMatch) steps.push({ type: 'thought', content: thoughtMatch[1] });
 
         if (finalHclMatch) {
-            hcl = finalHclMatch[1].replace(/```(?:hcl|terraform)?/gi, '').replace(/```/g, '').trim();
-            steps.push({ type: 'final', content: 'Autonomous verification complete.' });
-            break;
+            const proposedHcl = finalHclMatch[1].replace(/```(?:hcl|terraform)?/gi, '').replace(/```/g, '').trim();
+            
+            if (isValidated && proposedHcl === hcl) {
+                steps.push({ type: 'final', content: 'Autonomous verification complete.' });
+                break;
+            } else {
+                steps.push({ type: 'thought', content: 'Checking code quality...' });
+                const observation = await validateInternal(proposedHcl);
+                steps.push({ type: 'observation', content: observation });
+                
+                if (observation.includes("SUCCESS")) {
+                    hcl = proposedHcl;
+                    isValidated = true;
+                    // We don't break yet, we let the LLM see the success and decide to finish
+                } else {
+                    isValidated = false;
+                    if (proposedHcl === lastBadHcl) {
+                        history.push({ role: 'user', content: `CRITICAL: You just repeated the same invalid code. STOP. Analyze the error: ${observation}. You must change the structure. Check for extra quotes or missing braces.` });
+                    }
+                    lastBadHcl = proposedHcl;
+                }
+                
+                history.push({ role: 'assistant', content });
+                history.push({ role: 'user', content: `OBSERVATION: ${observation}. Status: ${observation.includes("SUCCESS") ? "READY" : "REJECTED. Fix and try again."}` });
+                continue; 
+            }
         }
 
         if (actionMatch) {
@@ -69,29 +95,38 @@ FINAL_HCL: <raw_hcl_code_only>`
             else if (toolName === 'estimateCost') observation = estimateCost(hcl || arg);
             else if (toolName === 'validateInternal') {
                 observation = await validateInternal(arg);
-                if (observation.includes("SUCCESS")) hcl = arg; 
+                if (observation.includes("SUCCESS")) {
+                    hcl = arg; 
+                    isValidated = true;
+                } else {
+                    isValidated = false;
+                }
             }
-            else observation = "Error: Unknown tool.";
+            else observation = "Error: Unknown tool. Available tools: searchRegistry(query), estimateCost(hcl), validateInternal(hcl). ALWAYS use the ACTION: toolName(args) format.";
 
             steps.push({ type: 'observation', content: observation });
             history.push({ role: 'assistant', content });
             history.push({ role: 'user', content: `OBSERVATION: ${observation}` });
         } else {
             if (!content.includes('FINAL_HCL')) {
-                steps.push({ type: 'error', content: 'Format violation. Forcing termination.' });
+                steps.push({ type: 'error', content: 'Format violation.' });
                 break;
             }
         }
     }
 
     if (hcl) {
-        steps.push({ type: 'thought', content: 'Finalizing with security audit...' });
-        const auditPrompt = `Identify security risks in this Terraform code. Returns JSON list: [{"severity": "high/medium/low", "message": "..."}].\nCode:\n${hcl}`;
+        steps.push({ type: 'thought', content: 'Auditing...' });
+        const auditPrompt = `Summarize security risks in JSON list: [{"severity": "high/med/low", "message": "..."}]. Code:\n${hcl}`;
         try {
             const auditRes = await callLLM([{ role: 'user', content: auditPrompt }]);
             const jsonMatch = auditRes.match(/\[[\s\S]*\]/);
             steps.push({ type: 'audit', content: jsonMatch ? JSON.parse(jsonMatch[0]) : [] });
         } catch { steps.push({ type: 'audit', content: [] }); }
+    }
+
+    if (!hcl) {
+        hcl = `# AGENT GENERATION FAILURE\n# The agent reached the maximum iteration limit without achieving 100% valid HCL.\n\n# LAST SEEN ERRORS:\n/*\n${lastBadHcl ? "Validation failed for this code. See logs above." : "No code was successfully generated."}\n*/\n\n# Possible Reasons:\n# 1. Hardware/LLM Latency: The LLM timed out or was too slow on CPU.\n# 2. Syntax Hallucination: The LLM struggled to correct its HCL structure within the limit.\n# 3. Reference Errors: The LLM used incorrect attributes not supported by the module.`;
     }
 
     return { hcl, steps };

@@ -3,12 +3,19 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
+const TF_CACHE_DIR = path.join(os.homedir(), '.terraform.d', 'plugin-cache');
+
 /**
  * Executes a shell command and returns a promise.
  */
 function runCommand(cmd, cwd) {
   return new Promise((resolve) => {
-    exec(cmd, { cwd, timeout: 30000 }, (err, stdout, stderr) => {
+    const env = { 
+      ...process.env, 
+      TF_PLUGIN_CACHE_DIR: TF_CACHE_DIR,
+      TF_IN_AUTOMATION: 'true' 
+    };
+    exec(cmd, { cwd, env, timeout: 60000 }, (err, stdout, stderr) => {
       resolve({ 
         code: err ? err.code || 1 : 0, 
         stdout: stdout || '', 
@@ -28,8 +35,9 @@ async function validateTerraform(code) {
 
   try {
     fs.writeFileSync(tfFile, code, 'utf8');
-    const initResult = await runCommand(`terraform init -backend=false`, tmpDir);
-    const validateResult = await runCommand(`terraform validate -json`, tmpDir);
+    // Optimized init: no backend, no locking, quiet output
+    const initResult = await runCommand(`terraform init -backend=false -input=false -no-color`, tmpDir);
+    const validateResult = await runCommand(`terraform validate -json -no-color`, tmpDir);
 
     let valid = false;
     const errors = [];
