@@ -30,11 +30,17 @@ function highlightTerraform(code) {
       // Now render token by token
       const tokens = rest.split(/(‹kw›.*?‹\/kw›|‹attr›.*?‹\/attr›|‹str›.*?‹\/str›|‹num›.*?‹\/num›)/g);
       tokens.forEach((tok, j) => {
-        if (tok.startsWith('‹kw›'))  parts.push(<span key={j} className="tf-keyword">{tok.slice(6, -6)}</span>);
-        else if (tok.startsWith('‹attr›')) parts.push(<span key={j} className="tf-attr">{tok.slice(7, -7)}</span>);
-        else if (tok.startsWith('‹str›')) parts.push(<span key={j} className="tf-string">{tok.slice(6, -6)}</span>);
-        else if (tok.startsWith('‹num›')) parts.push(<span key={j} className="tf-number">{tok.slice(6, -6)}</span>);
-        else parts.push(<span key={j}>{tok}</span>);
+        if (tok.includes('‹')) {
+          const content = tok.slice(tok.indexOf('›') + 1, tok.lastIndexOf('‹'));
+          let className = '';
+          if (tok.startsWith('‹kw›')) className = 'tf-keyword';
+          else if (tok.startsWith('‹attr›')) className = 'tf-attr';
+          else if (tok.startsWith('‹str›')) className = 'tf-string';
+          else if (tok.startsWith('‹num›')) className = 'tf-number';
+          parts.push(<span key={j} className={className}>{content}</span>);
+        } else {
+          parts.push(<span key={j}>{tok}</span>);
+        }
       });
     }
 

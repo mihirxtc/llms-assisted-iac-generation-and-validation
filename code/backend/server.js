@@ -1,6 +1,17 @@
 const express = require('express');
 const cors = require('cors');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
 require('dotenv').config();
+
+// Terraform Plugin Cache setup
+const PLUGIN_CACHE_DIR = path.join(os.homedir(), '.terraform.d', 'plugin-cache');
+if (!fs.existsSync(PLUGIN_CACHE_DIR)) {
+  fs.mkdirSync(PLUGIN_CACHE_DIR, { recursive: true });
+  console.log(`📁 Created Terraform plugin cache: ${PLUGIN_CACHE_DIR}`);
+}
+process.env.TF_PLUGIN_CACHE_DIR = PLUGIN_CACHE_DIR;
 
 
 const generateRoute = require('./routes/generate');

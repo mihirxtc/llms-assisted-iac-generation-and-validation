@@ -3,11 +3,13 @@ import PromptInput from './components/PromptInput';
 import CodeDisplay from './components/CodeDisplay';
 import ValidationPanel from './components/ValidationPanel';
 import QualityReport from './components/QualityReport';
+import AgentLogs from './components/AgentLogs';
 
 export default function App() {
   const [prompt, setPrompt] = useState('');
   const [code, setCode] = useState('');
   const [model, setModel] = useState('');
+  const [steps, setSteps] = useState([]);
 
   const [genLoading, setGenLoading] = useState(false);
   const [genError, setGenError] = useState('');
@@ -23,6 +25,7 @@ export default function App() {
     setGenLoading(true);
     setGenError('');
     setCode('');
+    setSteps([]);
     setValResult(null);
     setAnaResult(null);
 
@@ -38,6 +41,7 @@ export default function App() {
       } else {
         setCode(data.code);
         setModel(data.model);
+        setSteps(data.steps || []);
       }
     } catch (err) {
       setGenError('Cannot reach backend — is it running? (npm start in /backend)');
@@ -95,10 +99,10 @@ export default function App() {
       {/* Header */}
       <header className="app-header">
         <div className="badge">🎓 Dissertation Prototype</div>
-        <h1>IaC Generator &amp; Validator</h1>
+        <h1>Agentic IaC Provisioner</h1>
         <p>
-          Describe cloud infrastructure in plain English — the AI generates Terraform code,
-          validates syntax, and scores quality against best practices.
+          Powered by ReAct reasoning. This agent plans, searches the Terraform Registry, 
+          and conducts autonomous security audits.
         </p>
       </header>
 
@@ -119,6 +123,11 @@ export default function App() {
             onGenerate={handleGenerate}
             loading={genLoading}
           />
+        </div>
+
+        {/* Agent Logs - full width */}
+        <div className="full-width">
+          <AgentLogs steps={steps} loading={genLoading} />
         </div>
 
         {/* Code output — full width */}
@@ -148,7 +157,7 @@ export default function App() {
         marginTop: 48, paddingTop: 24, borderTop: '1px solid var(--border)',
         textAlign: 'center', fontSize: '0.75rem', color: 'var(--text-muted)',
       }}>
-        LLM-Assisted Infrastructure-as-Code Generation and Validation — Dissertation Prototype •{' '}
+        LLM-Assisted Infrastructure-as-Code Generation and Validation — Agentic AI Branch •{' '}
         Built with React + Node.js + Ollama + Terraform CLI
       </footer>
     </div>
